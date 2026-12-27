@@ -329,6 +329,17 @@ nothing resets automatically. The two wiring paths (2 and 3) share one fence, pi
 `session-ownership-status-fence.spec.ts`; the other three are pinned by
 `session-failed-write-ownership-fence.spec.ts`, which drives the real lifecycle.
 
+**Fork addition: a failed session whose login is still saved does not wait for a person.**
+`SessionFailedRestart` (`session-failed-restart.service.ts`) starts it again through the ordinary start
+path, and does the same for a session whose start timed out, which is left `DISCONNECTED`. The first
+restart comes after a minute, the wait doubles up to 30 minutes, and it starts over once the session has
+stayed ready for `STABLE_READY_MS`. It looks every 30 seconds and launches one session per look, never
+while another is starting. INV-7 still holds for the takeover sweep, and what it protects, that a failure
+is never hidden, is kept by the log: each planned restart is a warning (`failed_restart_scheduled`), and a
+session only a person can bring back is named once (`failed_restart_skipped`). Both carry the reason if
+this process saw the failure: reasons are kept in memory, so a server restart forgets them, and a session
+WhatsApp refused is then tried once more. Pinned by `session-failed-restart.service.spec.ts`.
+
 ## 31.3 Comments that exist because the obvious fix is wrong
 
 Collected here so they survive refactors of the code around them:

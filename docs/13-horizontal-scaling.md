@@ -172,7 +172,9 @@
 > An adoption whose launch fails before its engine exists releases the claim and marks the row disconnected,
 > so the session is not offered to the sweep again: it waits for an explicit `POST /start` or the next boot's
 > auto-start. One whose engine fails to initialize is left failed, for an operator, like any failed start;
-> one whose initialization times out is left disconnected, so the next boot auto-starts it.
+> one whose initialization times out is left disconnected, so the next boot auto-starts it. (Fork addition:
+> with `AUTO_START_SESSIONS` on, the node that has the login saved also starts both kinds again by itself;
+> see `docs/31-session-lifecycle-design.md`.)
 > A session an operator stopped (`POST /stop` or `/force-kill`), or whose `DELETE` failed part-way or
 > died with its node, is never adopted, even when its claim did lapse, until an explicit `POST /start`.
 > While versions are mixed during an upgrade, a node still on 0.25.0 does not read a `DELETE`'s record:

@@ -6,6 +6,7 @@ import { Message } from '../message/entities/message.entity';
 import { SessionService } from './session.service';
 import { SessionAuthDirMigration } from './session-auth-dir-migration.service';
 import { SessionEngineLifecycle } from './session-engine-lifecycle.service';
+import { SessionFailedRestart } from './session-failed-restart.service';
 import { SessionLidResolver } from './session-lid-resolver.service';
 import { SessionLivenessWatchdog } from './session-liveness-watchdog.service';
 import { SessionOwnershipService } from './session-ownership.service';
@@ -49,6 +50,7 @@ import { PLUGIN_SESSION_PORT } from '../../core/plugins/plugin-host-ports';
     PresenceStore,
     SessionLidResolver,
     SessionLivenessWatchdog,
+    SessionFailedRestart,
     SessionOwnershipService,
     MessageProjector,
     // Binds the core-owned plugin capability port to this module's service; resolved lazily by the
