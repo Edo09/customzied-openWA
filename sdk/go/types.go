@@ -23,9 +23,7 @@ type SuccessResult struct {
 
 // ParticipantResult is one entry per requested participant, in the order they were requested.
 //
-// Success is true only when the engine confirmed the change for this participant. Engines that
-// confirm the batch rather than each member report one success entry per requested id, so a true
-// here does not always mean the engine spoke about that participant individually.
+// Success is true only when the engine confirmed the change for this participant.
 type ParticipantResult struct {
 	ID      string `json:"id"`
 	Success bool   `json:"success"`
@@ -40,7 +38,7 @@ type ParticipantResult struct {
 // per-participant outcome in Results, so Success alone hides a member that was rejected.
 type ParticipantsResult struct {
 	Success bool                `json:"success"`
-	Message string              `json:"message,omitempty"`
+	Message string              `json:"message"`
 	Results []ParticipantResult `json:"results"`
 }
 

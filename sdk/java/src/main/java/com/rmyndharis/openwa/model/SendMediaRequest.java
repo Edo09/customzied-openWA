@@ -48,7 +48,10 @@ public record SendMediaRequest(
             return this;
         }
 
-        /** Required for documents; max 255 chars. */
+        /**
+         * Shown only on document sends. When omitted, a document sent by URL is named after the
+         * last part of the URL path, any other one {@code file}. Max 255 chars.
+         */
         public Builder filename(String v) {
             this.filename = v;
             return this;

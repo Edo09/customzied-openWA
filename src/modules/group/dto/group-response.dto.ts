@@ -10,10 +10,20 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
  * other arm can never execute, which shows up as an uncoverable branch.
  */
 export class GroupParticipantDto {
-  @ApiProperty({ description: "Participant id in the engine's native format.", example: '628123456789@c.us' })
+  @ApiProperty({
+    description:
+      'Participant id in the neutral form both engines return: `<phone>@c.us`, or `<lid>@lid` when the phone ' +
+      'is not known.',
+    example: '628123456789@c.us',
+  })
   id!: string;
 
-  @ApiProperty({ description: 'MSISDN digits, without a leading + or separators.', example: '628123456789' })
+  @ApiProperty({
+    description:
+      'MSISDN digits, without a leading + or separators, for a `<phone>@c.us` participant. For a `<lid>@lid` ' +
+      "participant it carries the lid's digits on both engines, which are not a phone number.",
+    example: '628123456789',
+  })
   number!: string;
 
   @ApiPropertyOptional({ description: 'Display name, when the engine reports one.', example: 'Ada Lovelace' })
@@ -71,7 +81,12 @@ export class GroupInfoDto {
   @ApiPropertyOptional({ description: 'Group description.', example: 'Release coordination' })
   description?: string;
 
-  @ApiPropertyOptional({ description: "Owner id in the engine's native format.", example: '628123456789@c.us' })
+  @ApiPropertyOptional({
+    description:
+      'Owner id in the neutral form both engines return: `<phone>@c.us`, or `<lid>@lid` when the phone ' +
+      'is not known.',
+    example: '628123456789@c.us',
+  })
   owner?: string;
 
   @ApiPropertyOptional({ description: 'Unix SECONDS the group was created.', example: 1786000000 })
@@ -80,7 +95,11 @@ export class GroupInfoDto {
   @ApiProperty({ type: [GroupParticipantDto], description: 'Members of the group.' })
   participants!: GroupParticipantDto[];
 
-  @ApiPropertyOptional({ description: 'Whether this account can no longer post (left or removed).', example: false })
+  @ApiPropertyOptional({
+    description:
+      'Whether this account cannot post: the group is announce-only and this account is not an admin, or the group no longer exists on WhatsApp or the account has left it (whatsapp-web.js still reads such a group; Baileys answers `404`).',
+    example: false,
+  })
   isReadOnly?: boolean;
 
   @ApiPropertyOptional({ description: 'Engine-reported announce flag.', example: false })
@@ -118,7 +137,12 @@ export class GroupJoinInfoDto {
   @ApiPropertyOptional({ description: 'Group description.', example: 'Release coordination' })
   description?: string;
 
-  @ApiPropertyOptional({ description: "Owner id in the engine's native format.", example: '628123456789@c.us' })
+  @ApiPropertyOptional({
+    description:
+      'Owner id in the neutral form both engines return: `<phone>@c.us`, or `<lid>@lid` when the phone ' +
+      'is not known.',
+    example: '628123456789@c.us',
+  })
   owner?: string;
 
   @ApiPropertyOptional({ description: 'Unix SECONDS the group was created.', example: 1786000000 })
@@ -158,9 +182,7 @@ export class GroupAckResponseDto {
 }
 
 /**
- * Per-participant outcome of a membership write. Engines that report per-participant results map
- * them verbatim; engines that only confirm the batch report one success entry per requested id — so
- * a `success: true` here does not always mean the engine spoke about THAT participant individually.
+ * Per-participant outcome of a membership write, as WhatsApp gave it for that participant.
  */
 export class ParticipantOperationResultDto {
   @ApiProperty({ description: 'Neutral participant id the outcome belongs to.', example: '628123456789@c.us' })

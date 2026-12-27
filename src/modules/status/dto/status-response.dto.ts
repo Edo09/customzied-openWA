@@ -34,19 +34,16 @@ export class StatusDto {
   })
   type!: string;
 
-  @ApiPropertyOptional({ description: 'Caption, for an image or video status.' })
+  @ApiPropertyOptional({ description: 'Text of a text status, or the caption of an image or video status.' })
   caption?: string;
 
-  @ApiPropertyOptional({ description: 'Media URL as the engine reported it.' })
-  mediaUrl?: string;
-
   @ApiPropertyOptional({
-    type: Object,
     description:
-      'Downloaded media bytes, present only when the engine fetched them and they fit the inbound ' +
-      'media cap. Absent is not an error — fetch the bytes from the media route instead.',
+      'Same-origin path to GET /sessions/{sessionId}/status/{statusId}/media, which needs X-API-Key like ' +
+      'any other route. Present only when the stored status kept its media.',
+    example: '/api/sessions/0a941dac-a965-45e7-b318-74ae8be134f0/status/ABCD1234/media',
   })
-  media?: object;
+  mediaUrl?: string;
 
   @ApiPropertyOptional({ description: 'Background colour of a text or voice status.', example: '#0a5c36' })
   backgroundColor?: string;
@@ -67,7 +64,10 @@ export class StatusListResponseDto {
 }
 
 export class StatusResultDto {
-  @ApiProperty({ description: 'Id of the status that was posted.', example: 'ABCD1234' })
+  @ApiProperty({
+    description: 'Id of the status that was posted, which deletes it.',
+    example: 'true_status@broadcast_3EB0C767D26A1B2C3D4E_123456789012345@lid',
+  })
   statusId!: string;
 
   @ApiProperty({ description: 'ISO-8601 timestamp the engine stamped on it.', example: '2026-08-07T12:00:00.000Z' })

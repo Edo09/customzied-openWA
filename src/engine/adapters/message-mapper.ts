@@ -1,6 +1,25 @@
 import { EditedMessage, IncomingMessage, MessageContact, MessageType } from '../interfaces/whatsapp-engine.interface';
-import type { SerializedWid } from '../types/whatsapp-web-js.types';
-import { chatKind } from '../identity/wa-id';
+import { readWid, type SerializedWid } from '../types/whatsapp-web-js.types';
+import { chatKind, messageIdBeside, toNeutralJid } from '../identity/wa-id';
+
+/**
+ * Bounds on an inbound poll, applied by both engines. WhatsApp itself allows 12 options of 100
+ * characters under a 255-character question; these sit well above that, so nothing a client can send
+ * is cut, while a malformed poll cannot bloat a stored row, a webhook payload or a socket frame. A poll
+ * over a bound is truncated, not dropped.
+ */
+export const POLL_MAX_OPTIONS = 32;
+export const POLL_TEXT_MAX_LENGTH = 1024;
+
+/** A poll question or option text, cut to {@link POLL_TEXT_MAX_LENGTH}. */
+export function boundPollText(text: string): string {
+  return text.slice(0, POLL_TEXT_MAX_LENGTH);
+}
+
+/** A poll's options, cut to {@link POLL_MAX_OPTIONS} entries of at most {@link POLL_TEXT_MAX_LENGTH}. */
+export function boundPollOptions(options: string[]): string[] {
+  return options.slice(0, POLL_MAX_OPTIONS).map(boundPollText);
+}
 
 /**
  * Map a whatsapp-web.js `MessageTypes` token to the engine-neutral {@link MessageType}, so no
@@ -10,11 +29,24 @@ import { chatKind } from '../identity/wa-id';
  */
 export function mapWwebjsMessageType(raw: string): MessageType {
   switch (raw) {
+    // Besides plain `chat`, a tapped button, list row, template button or native-flow control: WA Web
+    // carries the chosen option's text in the body, and Baileys reports the same replies as `text`
+    // (#562). A native-flow answer with no text is dropped before it is mapped (isUnlistedContentless).
+    // `hsm` and `interactive` prompts are left out: their body can be empty, and an empty text is worse
+    // than `unknown`.
     case 'chat':
+    case 'buttons_response':
+    case 'list_response':
+    case 'template_button_reply':
+    case 'interactive_response':
+    case 'automated_greeting_message': // the greeting of the ad a contact tapped, shown as a text of the business
       return 'text';
     case 'image':
+    case 'instant_image': // disappears after a day at most, as an instant video does
       return 'image';
     case 'video':
+    case 'instant_video':
+    case 'ptv': // a round video note, `ptvMessage` on Baileys
       return 'video';
     case 'audio':
       return 'audio';
@@ -35,6 +67,12 @@ export function mapWwebjsMessageType(raw: string): MessageType {
       return 'poll';
     case 'revoked':
       return 'revoked';
+    case 'order':
+      return 'order';
+    case 'product':
+      return 'product';
+    case 'biz_content_placeholder': // a message WhatsApp withholds from linked devices, `placeholderMessage` on Baileys
+      return 'masked';
     default:
       return 'unknown';
   }
@@ -59,12 +97,48 @@ export interface RawMessageFields {
   type: string;
   timestamp: number;
   fromMe: boolean;
+  /** The vCards of a contact message; whatsapp-web.js attaches the list to every Message. */
+  vCards?: string[];
   /** Set on group messages: the participant WID that actually sent the message. */
   author?: string;
-  /** WIDs @mentioned in the message; whatsapp-web.js attaches this to every Message. */
-  mentionedIds?: string[];
+  /**
+   * WIDs @mentioned in the message; whatsapp-web.js attaches this to every Message. Its type says strings, which
+   * an event carries, but a message read from the page, as the chat history is, carries the Wid objects.
+   */
+  mentionedIds?: Array<SerializedWid | string>;
+  /** Whether the message was forwarded, and how many times; whatsapp-web.js sets both on every Message. */
+  isForwarded?: boolean;
+  forwardingScore?: number;
   /** Raw wwebjs payload; `notifyName` carries the sender's push name without an extra lookup. */
-  _data?: { notifyName?: string; ephemeralDuration?: number };
+  _data?: {
+    notifyName?: string;
+    ephemeralDuration?: number;
+    /** What ties the message to another one, and that one's id: `HD_IMAGE_DUAL_UPLOAD`, `MEDIA_ALBUM`, ... */
+    associationType?: string;
+    parentMsgKey?: SerializedWid;
+  };
+  /** Set on `order` messages: the placed order's id, and the single-order token that unlocks its items. */
+  orderId?: string;
+  token?: string;
+  /** Set on `product` messages: the shared catalog product. */
+  productId?: string;
+  pollName?: string;
+  pollOptions?: Array<string | { name?: string }>;
+  allowMultipleAnswers?: boolean;
+  /** Product title / description. whatsapp-web.js exposes these only for a product card. */
+  title?: string;
+  description?: string;
+  /** The catalog owner's JID as the sender's client wrote it (`@s.whatsapp.net`), on a shared product card. */
+  businessOwnerJid?: string;
+}
+
+/**
+ * The body of a whatsapp-web.js message. Several contacts shared together carry none: WhatsApp Web keeps
+ * their vCards in a list, joined here into the one multi-card body Baileys delivers for the same share.
+ */
+export function wwebjsBody(msg: Pick<RawMessageFields, 'body' | 'type' | 'vCards'>): string {
+  if (msg.type !== 'multi_vcard' || msg.body) return msg.body;
+  return (msg.vCards ?? []).filter(Boolean).join('\n');
 }
 
 /**
@@ -82,11 +156,11 @@ export function buildIncomingMessageBase(msg: RawMessageFields): IncomingMessage
     // backport every arriving message otherwise carries `id: undefined`. The empty sentinel means
     // "received, id unreadable" and is normalized to NULL where it is persisted — never to `''`, which
     // the non-partial (sessionId, waMessageId) unique index would collide the second such message on.
-    id: msg.id._serialized ?? msg.id.$1 ?? '',
+    id: readWid(msg.id) ?? '',
     from: msg.from,
     to: msg.to,
     chatId,
-    body: msg.body,
+    body: wwebjsBody(msg),
     type: mapWwebjsMessageType(msg.type),
     timestamp: msg.timestamp,
     fromMe: msg.fromMe,
@@ -102,9 +176,20 @@ export function buildIncomingMessageBase(msg: RawMessageFields): IncomingMessage
     incoming.author = msg.author;
   }
 
-  // @mentioned WIDs, when present — used for command targeting (e.g. `/tr grant @user`).
-  if (msg.mentionedIds && msg.mentionedIds.length > 0) {
-    incoming.mentionedIds = msg.mentionedIds;
+  // @mentioned WIDs, when present: used for command targeting (e.g. `/tr grant @user`).
+  const mentionedIds = (msg.mentionedIds ?? []).flatMap(id => readWid(id) ?? []);
+  if (mentionedIds.length > 0) {
+    incoming.mentionedIds = mentionedIds;
+  }
+
+  // Forwarded content is not the sender's own words; surface that so consumers do not attribute it to them.
+  // whatsapp-web.js defaults forwardingScore to 0 when the raw payload carries no score at all, so the
+  // same positive-value gate the ephemeralDuration field above uses keeps a real 0 from reading as a signal.
+  if (msg.isForwarded === true) {
+    incoming.isForwarded = true;
+    if (typeof msg.forwardingScore === 'number' && msg.forwardingScore > 0) {
+      incoming.forwardingScore = msg.forwardingScore;
+    }
   }
 
   // Flag senders identified by a WhatsApp privacy id (`@lid`) so engine-neutral code can opt to
@@ -123,6 +208,42 @@ export function buildIncomingMessageBase(msg: RawMessageFields): IncomingMessage
   // Ephemeral/disappearing-messages timer, when the chat has one set.
   if (msg._data?.ephemeralDuration && msg._data.ephemeralDuration > 0) {
     incoming.ephemeralDuration = msg._data.ephemeralDuration;
+  }
+
+  // The copy a phone sends beside a photo or video: WhatsApp Web keeps it hidden, and the library delivers it.
+  const original = readWid(msg._data?.parentMsgKey);
+  if (original && String(msg._data?.associationType).endsWith('_DUAL_UPLOAD')) {
+    incoming.hdCopyOf = messageIdBeside(incoming.id, original);
+  }
+
+  // Commerce ids, keyed off the mapped type so a stray `title` on some other message shape cannot
+  // fabricate a product. Without the id neither entry is actionable, so both are then left unset.
+  if (incoming.type === 'order' && msg.orderId) {
+    incoming.order = { orderId: msg.orderId, ...(msg.token ? { token: msg.token } : {}) };
+  } else if (incoming.type === 'product' && msg.productId) {
+    incoming.product = {
+      productId: msg.productId,
+      ...(msg.title ? { title: msg.title } : {}),
+      ...(msg.description ? { description: msg.description } : {}),
+      ...(msg.businessOwnerJid ? { businessOwnerJid: toNeutralJid(msg.businessOwnerJid) } : {}),
+    };
+  }
+
+  if (incoming.type === 'poll') {
+    // The question is the body of a poll, so it is bounded with the poll.
+    incoming.body = boundPollText(incoming.body);
+    if (Array.isArray(msg.pollOptions)) {
+      const options = msg.pollOptions
+        .map(option => (typeof option === 'string' ? option : option?.name))
+        .filter((option): option is string => typeof option === 'string');
+      if (options.length) {
+        incoming.poll = {
+          name: boundPollText(msg.pollName ?? msg.body),
+          options: boundPollOptions(options),
+          allowMultipleAnswers: msg.allowMultipleAnswers === true,
+        };
+      }
+    }
   }
 
   return incoming;
@@ -156,7 +277,7 @@ export function buildEditedMessage(message: IncomingMessage, hasMedia: boolean):
  * full wwebjs `Contact`, and so the async getters stay out by construction.
  */
 export interface RawContactFields {
-  id?: { _serialized?: string };
+  id?: SerializedWid;
   number?: string;
   name?: string;
   pushname?: string;
@@ -184,7 +305,7 @@ export function mapContactFields(contact: RawContactFields, full = false): Messa
   if (contact.name) out.name = contact.name;
   if (contact.pushname) out.pushName = contact.pushname;
   if (!full) return out;
-  const id = contact.id?._serialized;
+  const id = readWid(contact.id);
   if (id) out.id = id;
   if (contact.number) out.number = contact.number;
   if (contact.shortName) out.shortName = contact.shortName;

@@ -31,6 +31,16 @@ describe('CallController', () => {
     );
   });
 
+  // The mint is not idempotent, so an unconfirmed link_create answers 500 on both engines: a
+  // retryable 503 would invite a replay that creates a second link. A 503 is only for a request that made none.
+  it('POST link declares a retryable 503 only for a request that generated no link', () => {
+    const responses = (Reflect.getMetadata(
+      'swagger/apiResponse',
+      Object.getOwnPropertyDescriptor(CallController.prototype, 'createLink')?.value as object,
+    ) ?? {}) as Record<string, { description: string }>;
+    expect(responses['503'].description).toMatch(/^No link was generated, /);
+  });
+
   it('POST :callId/reject returns the success envelope', async () => {
     const { controller, service } = build({ rejectCall: jest.fn().mockResolvedValue(undefined) });
     await expect(controller.reject('s1', 'CALL1')).resolves.toEqual({ success: true });

@@ -13,13 +13,24 @@ const TABLE_PROPERTIES: Record<string, { type: 'array' }> = Object.fromEntries(
 );
 
 /**
+ * A body built from the schema would carry `force` and `stopOrphans` as true, so pasting a backup's tables into it
+ * would skip the 409 those flags exist to answer. This one holds neither, and without a row it replaces nothing.
+ */
+export const IMPORT_DATA_BODY_EXAMPLES = {
+  export: {
+    summary: 'The whole GET /api/infra/export-data payload; sent as it stands, with no rows, it is refused',
+    value: { tables: Object.fromEntries(TABLE_IMPORTERS.map(importer => [importer.key, []])) },
+  },
+};
+
+/**
  * Body for POST /infra/import-data, the replace-all restore. A class (not an inline object literal)
  * so the global ValidationPipe's whitelist/forbidNonWhitelisted actually runs — the same reason
  * ImportStorageDto is one. An inline `@Body()` type erases at runtime, so on the most destructive
  * route in the product a body carrying no `tables` reached the handler and failed as a 500 from
  * inside the restore, and a misspelled key was accepted in silence.
  *
- * `tables` is validated as an object and not descended into: without @ValidateNested the fourteen
+ * `tables` is validated as an object and not descended into: without @ValidateNested the per-table
  * row arrays are leaf values, so whitelist cannot strip them. That is load-bearing, not incidental —
  * every key omitted here is restored EMPTY, so a whitelist that reached inside would silently blank
  * the database it was asked to restore.
@@ -42,8 +53,7 @@ const TABLE_PROPERTIES: Record<string, { type: 'array' }> = Object.fromEntries(
 export class ImportDataDto {
   @ApiProperty({
     type: 'object',
-    description:
-      'Every one of the 14 migration tables is emptied before the restore runs, so a key omitted here is restored EMPTY rather than left untouched. Post the whole GET /api/infra/export-data payload, not a hand-built subset.',
+    description: `Every one of the ${TABLE_IMPORTERS.length} migration tables is emptied before the restore runs, so a key omitted here is restored EMPTY rather than left untouched. Post the whole GET /api/infra/export-data payload, not a hand-built subset.`,
     properties: TABLE_PROPERTIES,
   })
   @IsObject()

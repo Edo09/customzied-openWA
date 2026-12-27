@@ -24,13 +24,13 @@ class StatusResource
     /** @return array<string,mixed> */
     public function list(string $sessionId): array
     {
-        return $this->http->request('GET', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status") ?? [];
+        return $this->http->requestNullableArray('GET', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status") ?? [];
     }
 
     /** @return array<string,mixed> */
     public function fromContact(string $sessionId, string $contactId): array
     {
-        return $this->http->request('GET', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/{$this->http->encodeSegment($contactId)}") ?? [];
+        return $this->http->requestNullableArray('GET', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/{$this->http->encodeSegment($contactId)}") ?? [];
     }
 
     /**
@@ -46,34 +46,34 @@ class StatusResource
     /**
      * @param array<string,mixed> $body Body may include a `recipients` key (list<string> of JIDs).
      *                                   Required on the Baileys engine (absent/empty -> 400 there);
-     *                                   ignored by whatsapp-web.js — omit it there.
+     *                                   refused with a 501 by whatsapp-web.js: omit it there.
      * @return array<string,mixed>
      */
-    public function sendText(string $sessionId, array $body): array
+    public function sendText(string $sessionId, array $body, ?string $idempotencyKey = null): array
     {
-        return $this->http->request('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-text", [], $body);
+        return $this->http->requestArray('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-text", [], HttpExecutor::lists($body, 'recipients'), $idempotencyKey);
     }
 
     /**
      * @param array<string,mixed> $body Body may include a `recipients` key (list<string> of JIDs).
      *                                   Required on the Baileys engine (absent/empty -> 400 there);
-     *                                   ignored by whatsapp-web.js — omit it there.
+     *                                   refused with a 501 by whatsapp-web.js: omit it there.
      * @return array<string,mixed>
      */
-    public function sendImage(string $sessionId, array $body): array
+    public function sendImage(string $sessionId, array $body, ?string $idempotencyKey = null): array
     {
-        return $this->http->request('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-image", [], $body);
+        return $this->http->requestArray('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-image", [], HttpExecutor::lists($body, 'recipients'), $idempotencyKey);
     }
 
     /**
      * @param array<string,mixed> $body Body may include a `recipients` key (list<string> of JIDs).
      *                                   Required on the Baileys engine (absent/empty -> 400 there);
-     *                                   ignored by whatsapp-web.js — omit it there.
+     *                                   refused with a 501 by whatsapp-web.js: omit it there.
      * @return array<string,mixed>
      */
-    public function sendVideo(string $sessionId, array $body): array
+    public function sendVideo(string $sessionId, array $body, ?string $idempotencyKey = null): array
     {
-        return $this->http->request('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-video", [], $body);
+        return $this->http->requestArray('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-video", [], HttpExecutor::lists($body, 'recipients'), $idempotencyKey);
     }
 
     /**
@@ -85,9 +85,9 @@ class StatusResource
      * @param array<string,mixed> $body
      * @return array<string,mixed>
      */
-    public function sendVoice(string $sessionId, array $body): array
+    public function sendVoice(string $sessionId, array $body, ?string $idempotencyKey = null): array
     {
-        return $this->http->request('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-voice", [], $body);
+        return $this->http->requestArray('POST', "/api/sessions/{$this->http->encodeSegment($sessionId)}/status/send-voice", [], HttpExecutor::lists($body, 'recipients'), $idempotencyKey);
     }
 
     public function delete(string $sessionId, string $statusId): void

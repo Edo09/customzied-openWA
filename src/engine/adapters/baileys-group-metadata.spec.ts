@@ -26,6 +26,7 @@ function groups(sock: Record<string, jest.Mock>, budgetMs: number): BaileysGroup
     toNeutralJid: (j: string) => j,
     toEngineJid: (j: string) => j,
     normalizedSelfJid: () => '628177@s.whatsapp.net',
+    addLidMappings: jest.fn(),
   } as unknown as BaileysGroupsHost;
   return new BaileysGroups(host, budgetMs);
 }
@@ -42,9 +43,21 @@ describe('getGroupInfo', () => {
     );
   });
 
-  it.each([401, 403, 404])('still treats a WA %s refusal as not-found', async code => {
+  it.each([408, 429])('reports a WA %s as retryable instead of a bare 500', async code => {
+    const groupMetadata = jest.fn().mockRejectedValue(new Boom('refused', { data: code }));
+    await expect(groups({ groupMetadata }, 500).getGroupInfo('123@g.us')).rejects.toBeInstanceOf(EngineTransportError);
+  });
+
+  // The whole 4xx window, as getGroupJoinInfo reads it and as whatsapp-web.js answers a non-group id.
+  it.each([400, 401, 403, 404, 406, 410])('treats a WA %s refusal as not-found', async code => {
     const groupMetadata = jest.fn().mockRejectedValue(new Boom('refused', { data: code }));
     await expect(groups({ groupMetadata }, 500).getGroupInfo('123@g.us')).resolves.toBeNull();
+  });
+
+  // The window ends at 4xx: a WhatsApp server error is not a missing group.
+  it.each([500, 503])('does not read a WA %s answer as not-found', async code => {
+    const groupMetadata = jest.fn().mockRejectedValue(new Boom('server error', { data: code }));
+    await expect(groups({ groupMetadata }, 500).getGroupInfo('123@g.us')).rejects.toBeDefined();
   });
 
   it('still returns the group when WhatsApp answers inside the budget', async () => {
@@ -68,25 +81,42 @@ describe('getGroupJoinInfo', () => {
       GroupNotFoundError,
     );
   });
+
+  it('reports a rate-limited lookup as retryable instead of a missing invite', async () => {
+    const groupGetInviteInfo = jest.fn().mockRejectedValue(new Boom('rate-overlimit', { data: 429 }));
+    await expect(groups({ groupGetInviteInfo }, 500).getGroupJoinInfo('CODE')).rejects.toBeInstanceOf(
+      EngineTransportError,
+    );
+  });
 });
 
 describe('createGroup', () => {
   it('maps a WA refusal to a refusal instead of a bare 500', async () => {
-    const groupCreate = jest.fn().mockRejectedValue(new Boom('not-authorized', { data: 403 }));
-    await expect(groups({ groupCreate }, 500).createGroup('G', [])).rejects.toBeInstanceOf(EngineRefusedError);
+    const query = jest.fn().mockRejectedValue(new Boom('not-authorized', { data: 403 }));
+    await expect(groups({ query }, 500).createGroup('G', [])).rejects.toBeInstanceOf(EngineRefusedError);
   });
 
   it('lets an unanswered query propagate untouched — deliberately NOT a 503', async () => {
     // 503 is a backpressure status the Go SDK retries for POST; a deadline here could create
     // duplicate WhatsApp groups. The opaque failure is preferred over a retried side effect.
     const err = noAnswer();
-    const groupCreate = jest.fn().mockRejectedValue(err);
-    await expect(groups({ groupCreate }, 500).createGroup('G', [])).rejects.toBe(err);
+    const query = jest.fn().mockRejectedValue(err);
+    await expect(groups({ query }, 500).createGroup('G', [])).rejects.toBe(err);
+  });
+
+  it('lets a WA timeout propagate untouched, since the group may have been created', async () => {
+    const err = new Boom('timeout', { data: 408 });
+    const query = jest.fn().mockRejectedValue(err);
+    await expect(groups({ query }, 500).createGroup('G', [])).rejects.toBe(err);
   });
 
   it('still returns the created group', async () => {
-    const groupCreate = jest.fn().mockResolvedValue(META);
-    await expect(groups({ groupCreate }, 500).createGroup('G', [])).resolves.toMatchObject({
+    const query = jest.fn().mockResolvedValue({
+      tag: 'iq',
+      attrs: { type: 'result' },
+      content: [{ tag: 'group', attrs: { id: '120363000000000000', subject: 'Engineering' } }],
+    });
+    await expect(groups({ query }, 500).createGroup('G', [])).resolves.toMatchObject({
       id: '120363000000000000@g.us',
     });
   });

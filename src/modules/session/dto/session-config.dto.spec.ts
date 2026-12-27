@@ -18,7 +18,7 @@ describe('UpdateSessionConfigDto', () => {
   });
 
   describe('null clears a key', () => {
-    it.each(['autoRejectCalls', 'maxReconnectAttempts', 'reconnectBaseDelay'])(
+    it.each(['autoRejectCalls', 'maxReconnectAttempts', 'reconnectBaseDelay', 'linkPreview', 'quietHours'])(
       'accepts an explicit null for %s and preserves it as null',
       key => {
         expect(errorsFor({ [key]: null })).toHaveLength(0);
@@ -49,6 +49,45 @@ describe('UpdateSessionConfigDto', () => {
 
     it.each(['yes', '1', 'off', ''])('rejects the ambiguous spelling %p rather than guessing', input => {
       expect(errorsFor({ autoRejectCalls: input }).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('quietHours', () => {
+    it.each([[false], [{ start: 22, end: 7 }], [{ start: 9, end: 17, timeZone: 'Asia/Riyadh' }]])(
+      'accepts %p',
+      value => {
+        expect(errorsFor({ quietHours: value })).toHaveLength(0);
+        expect(parse({ quietHours: value }).quietHours).toEqual(value);
+      },
+    );
+
+    it.each([
+      [true],
+      ['false'],
+      ['22-7'],
+      [{ start: 22 }],
+      [{ start: 7, end: 7 }],
+      [{ start: 22, end: 24 }],
+      [{ start: 22, end: 7, timeZone: 'Nowhere/Land' }],
+      [{ start: 22, end: 7, extra: 1 }],
+    ])('rejects %p', value => {
+      expect(errorsFor({ quietHours: value }).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('linkPreview', () => {
+    it.each([
+      [false, false],
+      ['false', false],
+      ['true', true],
+      [null, null],
+    ])('reads %p as %p', (input, expected) => {
+      expect(errorsFor({ linkPreview: input })).toHaveLength(0);
+      expect(parse({ linkPreview: input }).linkPreview).toBe(expected);
+    });
+
+    it.each(['yes', '0', ''])('rejects the ambiguous spelling %p', input => {
+      expect(errorsFor({ linkPreview: input }).length).toBeGreaterThan(0);
     });
   });
 

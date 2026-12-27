@@ -1,9 +1,9 @@
 apiVersion: v2
 name: openwa
-description: OpenWA — WhatsApp API. Single-instance StatefulSet (see values.yaml replicaCount warning).
+description: OpenWA - WhatsApp API. StatefulSet defaulting to a single replica with opt-in multi-replica HA (see values.yaml).
 type: application
-version: 0.1.20
-appVersion: '0.23.3'
+version: 0.1.54
+appVersion: '0.42.0'
 keywords:
   - whatsapp
   - openwa

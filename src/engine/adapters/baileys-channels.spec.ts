@@ -11,7 +11,7 @@ import { EngineRefusedError } from '../../common/errors/engine-refused.error';
  * result undefined — so `data` is null, `refusedStatusCode` cannot place it, and the raw Boom
  * escapes as a bare 500.
  *
- * `newsletterCreate` is deliberately left unbounded, for the same reason as `groupCreate`: it is
+ * `newsletterCreate` is deliberately left unbounded, for the same reason as the create of a group: it is
  * non-idempotent, and 503 is a status the Go SDK retries for POST.
  */
 
@@ -28,7 +28,8 @@ function channels(sock: Record<string, jest.Mock>, budgetMs: number): BaileysCha
   return new BaileysChannels(host, budgetMs);
 }
 
-const META = { id: '120363000000000000@newsletter', name: 'Release notes' };
+/** The raw node newsletterMetadata resolves to: nested under thread_metadata, not the flattened create shape. */
+const META = { id: '120363000000000000@newsletter', thread_metadata: { name: { text: 'Release notes' } } };
 
 describe('channel operations report an unanswered query instead of a bare 500', () => {
   it.each([
@@ -74,6 +75,7 @@ describe('channel operations that must not change', () => {
     const newsletterMetadata = jest.fn().mockResolvedValue(META);
     await expect(channels({ newsletterMetadata }, 500).getChannelById('120363@newsletter')).resolves.toMatchObject({
       id: '120363000000000000@newsletter',
+      name: 'Release notes',
     });
   });
 });

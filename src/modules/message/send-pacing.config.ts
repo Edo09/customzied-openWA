@@ -1,4 +1,6 @@
 import { ConfigService } from '@nestjs/config';
+import { MAX_RETENTION_MS, resolvePositiveIntEnv } from '../../common/utils/env-int';
+import { parseQuietHours, type QuietHoursWindow } from '../../common/utils/quiet-hours';
 
 /**
  * Pacing policy for outbound sends, resolved from the environment.
@@ -18,8 +20,10 @@ export interface SendPacingConfig {
   warmupSchedule: number[];
   /**
    * Daily allowance for **cold reachouts** — the first message to a chat this account has no history
-   * with in either direction. Same by-age shape as `warmupSchedule`, and a single number is a flat
-   * cap. Empty disables the rule.
+   * with in either direction, under any form the contact is stored by (its phone, or a lid the gateway
+   * holds a reported pairing for; a lid sees its phone but not that phone's other lids). Same by-age
+   * shape as `warmupSchedule`, and a single number is a flat cap. `0` or `off` disables the rule (an
+   * empty value does too, outside a container env).
    *
    * Separate from the overall cap because the two bound different risks. Answering people who
    * already wrote to you is not what gets numbers banned; starting conversations with strangers is,
@@ -30,6 +34,15 @@ export interface SendPacingConfig {
   breakerThreshold: number;
   /** How long the breaker stays open before it lets traffic through again. */
   breakerCooldownMs: number;
+  /**
+   * `SEND_QUIET_HOURS`: local hours during which every send is refused until the window ends, or null
+   * for none. Independent of `enabled`: it applies whenever it is set, and a session's own
+   * `config.quietHours` overrides it (see SendPacingService.assertOutsideQuietHours). Boot refuses a
+   * malformed value (quietHoursEnvError), so null here only ever means unset or `off`.
+   */
+  quietHours: QuietHoursWindow | null;
+  /** `SEND_QUIET_HOURS_TZ`, default UTC: the zone of the window above and of a session window that names none. */
+  quietHoursTimeZone: string;
 }
 
 /** A cautious two-week ramp: ~1 message every 3 minutes on day one, ~2/minute by the second week. */
@@ -54,21 +67,28 @@ const MIN_BREAKER_COOLDOWN_MS = 1000;
  * failure this feature exists to prevent.
  */
 function parseSchedule(raw: string | undefined, fallback: number[]): number[] {
-  // An explicit empty value is a deliberate "no rule", distinct from an unset one. Only the cold cap
-  // uses it; the overall cap has no off switch short of disabling pacing.
-  if (raw !== undefined && raw.trim() === '') return fallback === DEFAULT_COLD_SCHEDULE ? [] : fallback;
+  // An explicit off value is a deliberate "no rule", distinct from an unset one. Only the cold cap
+  // uses it; the overall cap has no off switch short of disabling pacing. `0` and `off` exist because
+  // boot deletes a blank container env var, so the empty value only ever reaches here from a .env file.
+  if (raw !== undefined && ['', '0', 'off'].includes(raw.trim().toLowerCase())) {
+    return fallback === DEFAULT_COLD_SCHEDULE ? [] : fallback;
+  }
   if (!raw) return fallback;
-  const parts = raw.split(',').map(part => Number(part.trim()));
-  if (parts.length === 0 || parts.some(n => !Number.isFinite(n) || n < MIN_DAILY_CAP || n > MAX_DAILY_CAP)) {
+  const parts = raw.split(',').map(part => resolvePositiveIntEnv(part, 0, MAX_DAILY_CAP));
+  if (parts.length === 0 || parts.some(n => n < MIN_DAILY_CAP)) {
     return fallback;
   }
-  return parts.map(n => Math.floor(n));
+  return parts;
 }
 
-function parsePositiveInt(raw: string | undefined, fallback: number, min: number): number {
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < min) return fallback;
-  return Math.floor(value);
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  const value = resolvePositiveIntEnv(raw, 0, max);
+  return value >= min ? value : fallback;
 }
 
 /** Derive the policy from an environment map. Pure and parameterised for testability. */
@@ -86,7 +106,10 @@ export function computeSendPacingConfig(env: NodeJS.ProcessEnv = process.env): S
       env.SEND_PACING_BREAKER_COOLDOWN_MS,
       DEFAULT_BREAKER_COOLDOWN_MS,
       MIN_BREAKER_COOLDOWN_MS,
+      MAX_RETENTION_MS,
     ),
+    quietHours: parseQuietHours(env.SEND_QUIET_HOURS, env.SEND_QUIET_HOURS_TZ),
+    quietHoursTimeZone: env.SEND_QUIET_HOURS_TZ?.trim() || 'UTC',
   };
 }
 
